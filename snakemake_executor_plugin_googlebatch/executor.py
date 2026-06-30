@@ -266,6 +266,15 @@ class GoogleBatchExecutor(RemoteExecutor):
         group = batch_v1.TaskGroup()
         group.task_count_per_node = self.get_param(job, "work_tasks_per_node")
         group.task_count = self.get_param(job, "work_tasks")
+
+        # If we have preemption for the job and retry, update task retries with it.
+        # This must happen BEFORE assigning the task to the group, because proto-plus
+        # copies the message on assignment, so mutating `task` afterward is lost.
+        retries = self.workflow.remote_execution_settings.preemptible_retries
+        if self.is_preemptible(job) and retries:
+            self.logger.debug(f"Updating preemptible retries to {retries}")
+            task.max_retry_count = retries
+
         group.task_spec = task
 
         # Right now I don't see a need to not allow this
@@ -275,12 +284,6 @@ class GoogleBatchExecutor(RemoteExecutor):
         # This includes instances (machine type) boot disk and policy
         # Also preemtion
         policy = self.get_allocation_policy(job)
-
-        # If we have preemption for the job and retry, update task retries with it
-        retries = self.workflow.remote_execution_settings.preemptible_retries
-        if self.is_preemptible(job) and retries:
-            self.logger.debug(f"Updating preemptible retries to {retries}")
-            task.max_retry_count = retries
 
         batchjob = batch_v1.Job()
         batchjob.task_groups = [group]
